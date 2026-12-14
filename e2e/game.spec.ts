@@ -924,9 +924,9 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
 
 // ADR 0101: a Live page is sent its whole state once, then only what moved. Built up from those, after a pair switch and
 // back and after going offline and returning, it shows the candles a page just sent the whole state shows; and another
-// person's first trade reaches its board as an update. The browser checks' prices stand still, so no update here carries
+// person's first trade reaches its feed as an update. The browser checks' prices stand still, so no update here carries
 // a price: test/live-stream.test.ts rebuilds the state from updates while the newest price moves.
-test("keeps Live's chart and board whole when it is sent only what changed", async ({ page, browser }, info) => {
+test("keeps Live's chart and feed whole when it is sent only what changed", async ({ page, browser }, info) => {
   const lang = info.project.metadata.lang as Lang;
   test.skip(info.project.name !== `${lang}-desktop`, "one viewport per language carries the two people");
   const errors: string[] = [];
@@ -967,9 +967,10 @@ test("keeps Live's chart and board whole when it is sent only what changed", asy
       };
       expect(await read(page), `the candle at ${at * 100}% of the chart, built from updates, is the whole state's`).toBe(await read(rival));
     }
-    // their first trade reaches this page's board, as an update
+    // their first trade reaches this page's feed, a field an update leaves out until it changes. (Not the board, which
+    // lists the ten longest runs: by the last project, a new account is not among them.)
     await rival.locator("#buy").click();
-    await expect(page.locator("#board li").filter({ hasText: rivalName }), "the other person's trade reaches the board").toHaveCount(1);
+    await expect(page.locator("#feed li").filter({ hasText: rivalName }), "the other person's trade reaches the feed").toHaveCount(1);
   } finally {
     await other.close();
   }
