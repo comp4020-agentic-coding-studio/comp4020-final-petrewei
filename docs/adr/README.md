@@ -33,6 +33,7 @@ The modes were renamed twice. Records written before 7 November use the names in
 - [0098](0098-live-news-from-investing-com-and-no-release-calendar.md) Live's news from Investing.com, and no release calendar
 - [0099](0099-the-language-is-a-setting-and-the-bare-address-follows-it.md) The language is a setting, and the bare address follows it
 - [0100](0100-a-players-closed-trades-are-shown-to-the-room-and-credit-can-be-repaid-at-once.md) A player's closed trades are shown to the room, and credit can be repaid at once
+- [0101](0101-live-messages-send-what-changed.md) Live messages send what changed
 
 ## 2 Replaced or Superseded
 
