@@ -70,11 +70,11 @@ Rules for the final project, by the COMP4020 week they come from, then assignmen
 ## 10 Logs, Identity and Several People (Week 10)
 
 - **Log every visitor action:** one JSON line by short code (`log()` in `src/app.ts`), saying what happened, who did it and when. Never the cookie, a secret or the operator's key.
-- **Debug the deployed app from its logs:** run `flyctl logs -a comp4020-final-petrewei --no-tail`, quoting raw lines rather than describing them.
+- **Debug the deployed app from its logs:** run `flyctl logs -a petrewei-market --no-tail`, quoting raw lines rather than describing them.
 - **Never send a visitor's cookie to another visitor:** show people by a chosen name or the short code derived from it, in the page, the feed and the logs.
 - **Gate every debug action on the server, by the operator's key:** see ADR 0019. Never print the key, or a URL holding it.
 - **Act only on the sender's own account:** the server takes who acts from the cookie, never from the request body. Where two people can change the same thing at once, state which one wins and hold it with a test that sends both together, as `spec/concurrency.test.ts` does for a crowd's simultaneous orders and a double click.
-- **Verify the deployed app after a deploy that changes it:** run `APP_URL=https://comp4020-final-petrewei.fly.dev pnpm check`, then check the change itself in a real browser, with two separate browser contexts when it touches more than one person. A push of documents alone needs only CI to be green.
+- **Verify the deployed app after a deploy that changes it:** run `APP_URL=https://petrewei-market.fly.dev pnpm check`, then check the change itself in a real browser, with two separate browser contexts when it touches more than one person. A push of documents alone needs only CI to be green.
 - **Tests that change shared state skip the live app:** use `live` from `spec/helpers.ts`. Real visitors share it; CI runs those tests against a throwaway copy.
 
 ## 11 Product Management (Week 11)

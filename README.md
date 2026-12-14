@@ -14,7 +14,7 @@ Pick a name and press Start. A second browser profile sees each trade within a s
 
 The [wiki](https://github.com/comp4020-agentic-coding-studio/comp4020-final-petrewei/wiki) is the full guide.
 
-Any MCP client can trade Live over HTTP, no key: `claude mcp add --transport http losscut https://comp4020-final-petrewei.fly.dev/mcp`.
+Any MCP client can trade Live over HTTP, no key: `claude mcp add --transport http losscut https://petrewei-market.fly.dev/mcp`.
 
 ## Who it is for
 

@@ -22,7 +22,7 @@ Getting started takes two steps: open the page and choose a name. Ten short less
 
 "With everything in at once there was nothing left to decide," said one play-tester, an amateur stock investor; the game's default margin came down after her feedback.
 
-Losscut! is free in any browser at comp4020-final-petrewei.fly.dev, in English, Japanese and Chinese. It uses play money only and has no broker links.
+Losscut! is free in any browser at petrewei-market.fly.dev, in English, Japanese and Chinese. It uses play money only and has no broker links.
 
 ### 1.2 Customer Questions
 

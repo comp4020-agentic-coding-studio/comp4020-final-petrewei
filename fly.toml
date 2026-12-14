@@ -9,16 +9,18 @@
 #   - the app serves HTTP on 0.0.0.0:$PORT; Fly's proxy terminates TLS in
 #     front of it, so the app itself sees plain http
 #
-# There's no `app` line: the app is named after this repo, and the deploy
-# command passes it. While the repo is private you deploy by hand from here,
-# with the token the course sent you sitting in mise.local.toml:
+# There's no `app` line: the deploy command passes the app's name. The course
+# app was deleted on 4 December 2026, so the game now runs as petrewei-market
+# on my own Fly.io account. To deploy by hand from here:
 #
-#   flyctl deploy --remote-only --ha=false -a <this-repo-name>
+#   flyctl deploy --remote-only --ha=false -a petrewei-market
 #
-# (remote build on Fly's builders; one machine, one volume). Once you ship the
-# repo public, CI runs the same command on every push to main.
+# (remote build on Fly's builders; one machine, one volume). CI runs the same
+# command on every push to main, with a deploy token for that app alone.
 
-primary_region = "syd"
+# Sydney takes no new apps or volumes on Fly.io, so the app moved to Singapore
+# when it left the course account in December 2026.
+primary_region = "sin"
 
 [build]
 dockerfile = "Dockerfile"
