@@ -475,8 +475,8 @@ $("join-btn").onclick = async () => {
   $("join-qr").replaceChildren();
   $("join-box").showModal();
   try {
-    const { default: qrcode } = await import("/qrcode.js");
-    const code = qrcode(0, "M");
+    const { default: makeCode } = await import("/qrcode.js");
+    const code = makeCode(0, "M");
     code.addData(url);
     code.make();
     if ($("join-url").textContent === url) $("join-qr").innerHTML = code.createSvgTag({ cellSize: 5, scalable: true });

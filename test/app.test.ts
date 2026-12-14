@@ -54,7 +54,8 @@ async function app(lang: "en" | "ja" | "zh" = "en") {
   for (const [file, factory] of [["requests", "makeAction, sendAction"], ["dom", "element, button, input"], ["transport", "createTransport"], ["chart", "createChart"], ["tutorial-ui", "createTutorial"], ["account", "createAccountPanel"]]) {
     w.eval(readFileSync(`public/${file}.js`, "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "") + `\nObject.assign(window, { ${factory} });`);
   }
-  w.eval(readFileSync("public/app.js", "utf8").replace(/^import .*$/gm, ""));
+  // the QR library is imported on the first share; here it is the copy supplied above
+  w.eval(readFileSync("public/app.js", "utf8").replace(/^import .*$/gm, "").replace('import("/qrcode.js")', "Promise.resolve({ default: qrcode })"));
   const base = await state();
   const emit = async (extra = {}) => streams.at(-1)!.onmessage!({ data: JSON.stringify({ ...base, phase: "trade", you: { ...base.you, named: true }, ...extra }) });
   return { dom, w, base, emit, streams, fetch, intervals };
@@ -491,7 +492,11 @@ it("draws the join code with the four-module quiet zone around it", async () => 
     (w.document.querySelector('[data-mode="live"]') as HTMLElement).click();
     w.HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
     w.document.getElementById("join-btn")!.click();
-    const svg = w.document.querySelector("#join-qr svg")!;
+    const svg = await vi.waitFor(() => {
+      const drawn = w.document.querySelector("#join-qr svg");
+      if (!drawn) throw new Error("the code is not drawn yet");
+      return drawn;
+    });
     const [, , size] = svg.getAttribute("viewBox")!.split(" ").map(Number);
     const path = svg.querySelector("path")!.getAttribute("d")!;
     const squares = [...path.matchAll(/M(\d+),(\d+)l(\d+),0/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), cell: Number(m[3]) }));
@@ -518,7 +523,7 @@ it("shows a QR code of this tab's address, to join from a phone", async () => {
     w.HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
     w.document.getElementById("join-btn")!.click();
     expect((w.document.getElementById("join-box") as HTMLDialogElement).open).toBe(true);
-    expect(w.document.querySelector("#join-qr svg, #join-qr img"), "the code is drawn").not.toBeNull();
+    await vi.waitFor(() => expect(w.document.querySelector("#join-qr svg, #join-qr img"), "the code is drawn").not.toBeNull());
     expect(w.document.getElementById("join-url")!.textContent).toBe("http://localhost/#live");
   } finally {
     dom.window.close();
