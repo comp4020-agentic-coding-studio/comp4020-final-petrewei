@@ -768,7 +768,8 @@ test("puts a button on the Feed, Hall of Fame and Credit headings, beside the he
     await expect(button, `${panel}: its button exists`).toHaveCount(1);
     expect(await button.evaluate((b) => !!b.closest("h2")), `${panel}: the button is not inside the heading`).toBe(false);
     await expect(button, `${panel}: shown`).toBeVisible();
-    const b = (await button.boundingBox())!, h = (await head.boundingBox())!;
+    // both boxes from one layout: measured apart, a live round's feed can grow between them and move the panel
+    const [b, h] = await button.evaluate((el, hd) => [el, hd!].map((n) => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }), await head.elementHandle());
     expect(b.y >= h.y - 1 && b.y + b.height <= h.y + h.height + 1, `${panel}: on the heading's row (button ${JSON.stringify(b)}, heading ${JSON.stringify(h)})`).toBe(true);
     expect(b.x + b.width, `${panel}: inside the page`).toBeLessThanOrEqual(page.viewportSize()!.width);
     // the fold's caret stays at the heading's right end, to the right of the button, as on every other panel
