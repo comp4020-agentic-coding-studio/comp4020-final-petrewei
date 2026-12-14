@@ -96,7 +96,7 @@ let state = null;
 let fresh = false;
 let connectionStatus = "connectionConnecting";
 let connectionTimer = null;
-const marketControls = ["buy", "sell", "pend-place", "pend-cancel", "pend-row-cancel", "close", "mobile-close", "warn-close", "psl-on", "ptp-on", "psl-dist", "ptp-dist", "start", "cancel", "pause", "resume", "finish", "hold", "dismiss", "borrow", "credit-borrow", "credit-repay", "pray-rise", "pray-fall", "rewind-pair", "pair-base", "pair-quote", "guess-year", "lesson-play", "lesson-stop", "lesson-skip", "lesson-back", "credit-repay-all"];
+const marketControls = ["buy", "sell", "pend-place", "pend-cancel", "pend-row-cancel", "close", "mobile-close", "warn-close", "psl-on", "ptp-on", "psl-dist", "ptp-dist", "start", "cancel", "pause", "resume", "finish", "hold", "dismiss", "borrow", "credit-borrow", "credit-repay", "pray-rise", "pray-fall", "rewind-pair", "pair-base", "pair-quote", "pair-swap", "guess-year", "lesson-play", "lesson-stop", "lesson-skip", "lesson-back", "credit-repay-all"];
 function blockStaleControls() {
   if (!fresh) {
     for (const id of marketControls) $(id).disabled = true;
@@ -867,7 +867,7 @@ function pairChoices(s) {
   $("rewind-pair").hidden = !plotMenu;
   // a round's pair is chosen in the lobby; Live's at any time
   const closed = (!pairLive && s.phase !== "lobby") || !fresh;
-  for (const id of ["rewind-pair", "pair-base", "pair-quote"]) $(id).disabled = closed;
+  for (const id of ["rewind-pair", "pair-base", "pair-quote", "pair-swap"]) $(id).disabled = closed;
   if (s.rewindPlots) {
     const sel = $("rewind-pair");
     if (sel.options.length !== s.rewindPlots.length) sel.replaceChildren(...s.rewindPlots.map((p) => Object.assign(document.createElement("option"), { value: String(p.n), textContent: `${p.pair} · ${String(p.n).padStart(2, "0")}` })));
@@ -883,15 +883,18 @@ $("rewind-pair").onchange = async () => {
   await act("choose", { what: Number($("rewind-pair").value) });
   if (state) pairChoices(state);
 };
-async function choosePair() {
-  const offered = state?.pairs?.filter((p) => p.startsWith(`${$("pair-base").value}/`)) ?? [];
-  const pair = offered.find((p) => p.endsWith(`/${$("pair-quote").value}`)) ?? offered[0];
+async function choosePair(base = $("pair-base").value, quote = $("pair-quote").value) {
+  const offered = state?.pairs?.filter((p) => p.startsWith(`${base}/`)) ?? [];
+  const pair = offered.find((p) => p.endsWith(`/${quote}`)) ?? offered[0];
   if (!pair) return;
+  options("pair-base", [...new Set(state.pairs.map((p) => p.split("/")[0]))], base);
   options("pair-quote", offered.map((p) => p.split("/")[1]), pair.split("/")[1]);
   await (mode === "live" ? act("pair", { pair }) : act("choose", { what: pair }));
   if (state) pairChoices(state);
 }
-$("pair-base").onchange = $("pair-quote").onchange = choosePair;
+$("pair-base").onchange = $("pair-quote").onchange = () => choosePair();
+// every pair is offered either way round (ADR 0094), so the swap is the same choice as picking both menus again
+$("pair-swap").onclick = () => choosePair($("pair-quote").value, $("pair-base").value);
 const tutorialUI = createTutorial({ getState: () => state, getMode: () => mode, getChoice: () => choice, getLadder: () => ladder, getLanguage: () => lang, isFresh: () => fresh, act, t });
 const { lesson, spotlight, clearPointer } = tutorialUI;
 // The chart redraws when its box changes size (a window resized, a panel folded, a position row appearing), since it

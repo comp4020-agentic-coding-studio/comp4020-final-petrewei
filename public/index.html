@@ -45,7 +45,8 @@
             <select id="rewind-pair" class="rewind-pair" data-tip="pairPick" data-t-aria="pairLabel" hidden></select>
             <div id="pair-controls" class="pair-controls" hidden>
               <select id="pair-base" data-tip="baseCurrency" data-t-aria="baseCurrency"></select>
-              <span aria-hidden="true">/</span>
+              <!-- Turns the pair round in one press, CHF/GBP for GBP/CHF, where the slash was. -->
+              <button id="pair-swap" class="ctl pair-swap" type="button" data-tip="swapPair" data-t-aria="swapPair"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 3.5V8h4.5M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20.5V16h-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <select id="pair-quote" data-tip="quoteCurrency" data-t-aria="quoteCurrency"></select>
             </div>
           </div>

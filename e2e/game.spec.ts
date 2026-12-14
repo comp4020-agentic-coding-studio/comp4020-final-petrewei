@@ -839,3 +839,47 @@ test("opens another player's card from the room, with the trade they closed", as
   }
   expect(errors).toEqual([]);
 });
+
+// One button between Random's and Live's two currency menus turns the pair round, CHF/GBP for GBP/CHF, in place of
+// choosing both menus again. It is a real button the keyboard reaches, named in the page's language, it sits on the
+// menus' row at either width, and the server takes the swap: Random's room shows it, and Live keeps it on a reload.
+test("swaps the pair's two currencies with one button, in Random and Live", async ({ page }, info) => {
+  const lang = info.project.metadata.lang as Lang;
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await join(page, lang);
+  const base = page.locator(".quote #pair-base"), quote = page.locator(".quote #pair-quote"), swap = page.locator(".quote #pair-swap");
+  const pairNow = async () => `${await base.inputValue()}/${await quote.inputValue()}`;
+  for (const mode of ["random", "live"] as const) {
+    await page.locator(`[data-mode="${mode}"]`).click();
+    await expect(swap, `${mode}: the swap button is shown`).toBeVisible();
+    await expect(swap).toBeEnabled();
+    expect(await swap.evaluate((b) => b.tagName), `${mode}: a real button`).toBe("BUTTON");
+    await expect(swap).toHaveAttribute("aria-label", /\S/);
+    // between the two menus, on their row
+    const [b, s, q] = await swap.evaluate((el) => ["pair-base", "pair-swap", "pair-quote"].map((id) => { const r = document.getElementById(id)!.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }));
+    expect(b.x + b.w <= s.x && s.x + s.w <= q.x, `${mode}: between the menus (${JSON.stringify([b, s, q])})`).toBe(true);
+    expect(Math.abs(s.y + s.h / 2 - (b.y + b.h / 2)), `${mode}: on the menus' row`).toBeLessThan(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${mode}: no sideways scroll`).toBe(page.viewportSize()!.width);
+    const before = await pairNow();
+    const [from, to] = before.split("/");
+    // by the keyboard: Enter on the focused button
+    await swap.focus();
+    await page.keyboard.press("Enter");
+    await expect(base, `${mode}: the base is the old quote`).toHaveValue(to);
+    await expect(quote, `${mode}: the quote is the old base`).toHaveValue(from);
+    if (mode === "random") await expect.poll(async () => (await (await page.request.get(`${baseURL}/api/state?mode=random`)).json()).pair).toBe(`${to}/${from}`);
+    else {
+      await page.reload();
+      await page.locator('[data-mode="live"]').click();
+      await expect(base, "live: the swap is kept on a reload").toHaveValue(to);
+      await expect(quote).toHaveValue(from);
+    }
+    // pressed again, it turns back
+    await swap.click();
+    await expect(base).toHaveValue(from);
+    await expect(quote).toHaveValue(to);
+  }
+  await expect(page.locator("#error")).toHaveText("");
+  expect(errors).toEqual([]);
+});
