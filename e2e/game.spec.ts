@@ -921,3 +921,58 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
   await expect(page.locator("#error")).toHaveText("");
   expect(errors).toEqual([]);
 });
+
+// ADR 0101: a Live page is sent its whole state once, then only what moved. Built up from those, after a pair switch and
+// back and after going offline and returning, it shows the candles a page just sent the whole state shows; and another
+// person's first trade reaches its board as an update. The browser checks' prices stand still, so no update here carries
+// a price: test/live-stream.test.ts rebuilds the state from updates while the newest price moves.
+test("keeps Live's chart and board whole when it is sent only what changed", async ({ page, browser }, info) => {
+  const lang = info.project.metadata.lang as Lang;
+  test.skip(info.project.name !== `${lang}-desktop`, "one viewport per language carries the two people");
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await join(page, lang);
+  await page.locator('[data-mode="live"]').click();
+  const base = page.locator(".quote #pair-base"), quote = page.locator(".quote #pair-quote");
+  await expect(page.locator("#price")).not.toHaveText("—");
+  await expect(base).not.toHaveValue("");
+  await expect(quote).not.toHaveValue("");
+  // built up from updates: a pair switch and back, then offline and back
+  const [from, to] = [await base.inputValue(), await quote.inputValue()];
+  await page.locator(".quote #pair-swap").click();
+  await expect(base).toHaveValue(to);
+  await page.locator(".quote #pair-swap").click();
+  await expect(base).toHaveValue(from);
+  await page.context().setOffline(true);
+  await expect(page.locator("#buy")).toBeDisabled();
+  await page.context().setOffline(false);
+  await expect(page.locator("#buy")).toBeEnabled();
+  const other = await browser.newContext({ viewport: page.viewportSize()! });
+  try {
+    // another person, on the same pair, from a whole state just sent
+    const rival = await other.newPage();
+    rival.on("pageerror", (e) => errors.push(e.message));
+    const rivalName = await join(rival, lang);
+    await rival.locator('[data-mode="live"]').click();
+    await expect(rival.locator(".quote #pair-base")).toHaveValue(from);
+    await expect(rival.locator(".quote #pair-quote")).toHaveValue(to);
+    await expect(rival.locator("#price")).toHaveText((await page.locator("#price").textContent())!);
+    // the same candles: the open, high, low and close under the pointer, at the chart's left, middle and right
+    const box = (await page.locator("#chart").boundingBox())!;
+    for (const at of [0.08, 0.5, 0.9]) {
+      const read = async (p: Page) => {
+        await p.locator("#chart").hover({ position: { x: box.width * at, y: box.height / 2 }, force: true });
+        await expect(p.locator("#ohlc")).toBeVisible();
+        return p.locator("#ohlc").textContent();
+      };
+      expect(await read(page), `the candle at ${at * 100}% of the chart, built from updates, is the whole state's`).toBe(await read(rival));
+    }
+    // their first trade reaches this page's board, as an update
+    await rival.locator("#buy").click();
+    await expect(page.locator("#board li").filter({ hasText: rivalName }), "the other person's trade reaches the board").toHaveCount(1);
+  } finally {
+    await other.close();
+  }
+  await expect(page.locator("#error")).toHaveText("");
+  expect(errors).toEqual([]);
+});

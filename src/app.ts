@@ -558,7 +558,9 @@ export function createApp(options: AppOptions = {}) {
     const MODES = ["rewind", "random"] as const;
     type Mode = (typeof MODES)[number];
     // `feedSeen` is the version of its round's feed a page was last sent, so a delta resends the feed only when it moved.
-    type Listener = { res: ServerResponse; who: string; mode: Mode | "tutorial" | "live"; feedSeen?: number };
+    // live: what this page was last sent of Live, so an update carries only what moved (ADR 0101)
+    type Listener = { res: ServerResponse; who: string; mode: Mode | "tutorial" | "live"; feedSeen?: number; live?: LiveSent };
+    type LiveSent = { pair: string; prices: number[]; fixed: Record<string, string> };
     type News = { text: string; kind: string; key: string; args: Record<string, string | number>; when?: number };
     type Facts = { pair: string; simulated: boolean; from: string; to: string; event: { date: string; title: string; note: string } | null; source?: string; situation?: string };
     type Debrief = ReturnType<typeof scoreBreakdown> & { whatIf: ReturnType<Market["whatIf"]>; beforeFees: number; financing: number; interest: number; balance: number; debt: number; net: number; cuts: number; bonus: number; score: number };
@@ -1332,7 +1334,23 @@ export function createApp(options: AppOptions = {}) {
     });
     function sendLive(except?: Listener): void {
       const here = headCounts();
-      for (const l of listeners) if (l.mode === "live" && l !== except) l.res.write(sseData(liveMarket.view(l.who, here)));
+      for (const l of listeners) if (l.mode === "live" && l !== except) l.res.write(sseData(liveFor(l, here)));
+    }
+    // A Live page's message (ADR 0101): whole the first time and after a pair switch or a moved window, otherwise the
+    // prices from the first that moved, without the fixed fields it already has. The page's transport fills them in.
+    const LIVE_FIXED = ["feed", "pairs", "currencies", "desk"] as const;
+    function liveFor(l: Listener, here = headCounts()): Record<string, unknown> {
+      const whole = liveMarket.view(l.who, here) as unknown as Record<string, unknown> & { pair: string; prices: number[] };
+      const sent = l.live;
+      const fixed = Object.fromEntries(LIVE_FIXED.map((k) => [k, JSON.stringify(whole[k])]));
+      l.live = { pair: whole.pair, prices: whole.prices, fixed };
+      if (!sent || sent.pair !== whole.pair) return whole;
+      let from = 0;
+      while (from < sent.prices.length && from < whole.prices.length && sent.prices[from] === whole.prices[from]) from++;
+      if (from === 0) return whole;
+      const update: Record<string, unknown> = { ...whole, from, prices: whole.prices.slice(from) };
+      for (const k of LIVE_FIXED) if (fixed[k] === sent.fixed[k]) delete update[k];
+      return update;
     }
     // The tabs' old ids still lead to them (ADR 0091): replay and simulation, the ids before the tabs were renamed
     // Rewind and Random, history and situation before that, and marathon, Live's id before it was renamed.
@@ -1751,7 +1769,7 @@ export function createApp(options: AppOptions = {}) {
         listeners.add(listener);
         log(who, already ? "tab" : "join", { mode, ...(already ? {} : { here: here() }) });
         room.enter(who);
-        res.write(sseData(room.view(who)));
+        res.write(sseData(mode === "live" ? liveFor(listener) : room.view(who)));
         // The page's close runs later, outside this request; it keeps the ID
         // of the request that opened it, so its join and leave pair up.
         const opened = requests.getStore();

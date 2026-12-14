@@ -14,10 +14,10 @@ export function createTransport({ onState, onConnection, reconnect }) {
   let history = [];
   let round = 0;
   // What a delta leaves out, as last sent (the server resends each when it changes): the broker's fixed numbers, the
-  // lists of plots and pairs, and the feed.
+  // lists of plots, pairs and Live's currencies, and the feed (ADRs 0092, 0101).
   /** @type {Record<string, unknown>} */
   let kept = {};
-  const KEPT = ["feed", "desk", "leverages", "minRounds", "pairs", "rewindPlots"];
+  const KEPT = ["feed", "desk", "leverages", "minRounds", "pairs", "rewindPlots", "currencies"];
   /** @type {Promise<void> | null} */
   let recovery = null;
   /** @param {string} status */
