@@ -525,7 +525,11 @@ test("offers no join code in the tutorial, and brings it back on a market", asyn
 
 test("shares the selected market with a newcomer and supports keyboard tab navigation", async ({ page, browser }, info) => {
   const lang = info.project.metadata.lang as Lang;
+  // the QR code's library (52 KB) is fetched only when a room is shared, never on a plain visit
+  const fetched: string[] = [];
+  page.on("request", (r) => fetched.push(new URL(r.url()).pathname));
   await join(page, lang);
+  expect(fetched, "no QR library on load").not.toContain("/qrcode.js");
   const tabs = page.getByRole("tablist");
   const rewind = tabs.locator('[data-mode="rewind"]');
   const random = tabs.locator('[data-mode="random"]');
@@ -555,6 +559,7 @@ test("shares the selected market with a newcomer and supports keyboard tab navig
     const url = (await dialog.locator("#join-url").textContent())!;
     expect(url).toBe(baseURL + (lang === "en" ? "/" : `/${lang}/`) + "#" + mode);
     await expect(dialog.locator("#join-qr svg")).toBeVisible();
+    expect(fetched.filter((f) => f === "/qrcode.js").length, "fetched once, when first shared").toBe(1);
     await page.keyboard.press("Escape");
     await expect(share).toBeFocused();
 

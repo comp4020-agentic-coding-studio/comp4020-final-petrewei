@@ -15,7 +15,6 @@ import { SHARES, exitAt, exitPos, feePerDay, fillSpan, hue, levAt, levHeat, levP
 import { ICONS, prop } from "/art.js";
 import { clauses } from "/clauses.js";
 import { feedTime, lineOf, localTime, quoted, setZone, tone, zoneLines, zoneName } from "/format.js";
-import qrcode from "/qrcode.js";
 import { refresh as retip, useClauses, useInfo, useWords } from "/tips.js";
 
 // The page's language is its address: / English, /ja/ Japanese, /zh/
@@ -468,20 +467,22 @@ $("feats-close").onclick = () => $("feats").close();
 // the closed trades open in a window from the position panel's button (ADR 0081)
 $("history-btn").onclick = () => $("history-box").showModal();
 // This tab's address as a QR code, drawn when opened, so a room joins from their phones; the address carries no secret.
-$("join-btn").onclick = () => {
+// The code's library is fetched on the first share, not with every visit.
+$("join-btn").onclick = async () => {
   const url = new URL(home(lang) + "#" + mode, location.origin).href;
   $("join-note").textContent = t("joinNote", { mode: t(mode) });
   $("join-url").textContent = url;
+  $("join-qr").replaceChildren();
+  $("join-box").showModal();
   try {
+    const { default: qrcode } = await import("/qrcode.js");
     const code = qrcode(0, "M");
     code.addData(url);
     code.make();
-    $("join-qr").innerHTML = code.createSvgTag({ cellSize: 5, scalable: true });
+    if ($("join-url").textContent === url) $("join-qr").innerHTML = code.createSvgTag({ cellSize: 5, scalable: true });
   } catch {
-    // a code that cannot be drawn leaves the address, written out under it
-    $("join-qr").replaceChildren();
+    // a code that cannot be fetched or drawn leaves the address, written out under it
   }
-  $("join-box").showModal();
 };
 $("join-close").onclick = () => $("join-box").close();
 $("history-close").onclick = () => $("history-box").close();
