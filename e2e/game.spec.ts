@@ -120,7 +120,10 @@ test("two independent players see orders, recover from offline and receive their
     const initial = await state();
     expect(initial.rewindPlots.length).toBeGreaterThanOrEqual(19);
     await expect(replayPair.locator("option")).toHaveCount(initial.rewindPlots.length);
-    for (const plot of initial.rewindPlots) {
+    // the menu lists every plot; three of them, first, middle and last, carry a choice to the other person, since
+    // test/rounds.test.ts already chooses each one through the server
+    const plots = initial.rewindPlots as { n: number }[];
+    for (const plot of [plots[0], plots[Math.floor(plots.length / 2)], plots.at(-1)!]) {
       await page.waitForTimeout(300);
       await replayPair.selectOption(String(plot.n));
       await expect.poll(async () => (await state()).rewindPlot).toBe(plot.n);
@@ -219,6 +222,9 @@ test("two independent players see orders, recover from offline and receive their
     page.once("dialog", (dialog) => dialog.accept());
     await page.locator("#finish").click();
     await expect(page.locator("#debrief")).toBeVisible();
+    // the test server's bell lasts 4 s, too short for the checks below on a busy machine: they once outlived it, and
+    // scrolling to a Dismiss already gone waited out the test. Hold keeps the bell open 30 s more, as a player would.
+    await page.locator("#hold").click();
     await expect(page.locator("#debrief")).not.toHaveAttribute("open");
     await page.locator("#debrief summary").click();
     await expect(page.locator("#debrief-lines")).toBeVisible();
