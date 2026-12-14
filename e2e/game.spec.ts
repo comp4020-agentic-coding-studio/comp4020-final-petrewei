@@ -847,6 +847,15 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
   const lang = info.project.metadata.lang as Lang;
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // the event stream 300 ms behind the replies, as the deployed app's can be: the reply to the swap then lands before
+  // the state that carries it, which locally always comes first
+  await page.addInitScript(() => {
+    const Real = window.EventSource;
+    window.EventSource = class extends Real {
+      set onmessage(f: ((e: MessageEvent) => unknown) | null) { super.onmessage = f && ((e: MessageEvent) => void setTimeout(() => f.call(this, e), 300)); }
+      get onmessage() { return super.onmessage; }
+    };
+  });
   await join(page, lang);
   const base = page.locator(".quote #pair-base"), quote = page.locator(".quote #pair-quote"), swap = page.locator(".quote #pair-swap");
   const pairNow = async () => `${await base.inputValue()}/${await quote.inputValue()}`;
@@ -863,11 +872,26 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${mode}: no sideways scroll`).toBe(page.viewportSize()!.width);
     const before = await pairNow();
     const [from, to] = before.split("/");
+    // every frame's pair from the press on, to catch the menus flashing back to the old pair before the server's
+    // state catches up with the swap
+    const record = () => page.evaluate(() => {
+      const w = window as unknown as { seen: string[]; done: boolean };
+      w.seen = []; w.done = false;
+      const from = performance.now();
+      // 1.5 s of frames: five times the stream's delay
+      const look = () => { w.seen.push(`${(document.getElementById("pair-base") as HTMLSelectElement).value}/${(document.getElementById("pair-quote") as HTMLSelectElement).value}`); if (performance.now() - from < 1500) requestAnimationFrame(look); else w.done = true; };
+      requestAnimationFrame(look);
+    });
+    const seen = async () => { await page.waitForFunction(() => (window as unknown as { done: boolean }).done); return page.evaluate(() => (window as unknown as { seen: string[] }).seen); };
+    const steady = (frames: string[], was: string, now: string) => frames.slice(frames.indexOf(now)).every((f) => f !== was);
     // by the keyboard: Enter on the focused button
     await swap.focus();
+    await record();
     await page.keyboard.press("Enter");
     await expect(base, `${mode}: the base is the old quote`).toHaveValue(to);
     await expect(quote, `${mode}: the quote is the old base`).toHaveValue(from);
+    const frames = await seen();
+    expect(steady(frames, before, `${to}/${from}`), `${mode}: no flash back to ${before} (${[...new Set(frames)].join(" → ")})`).toBe(true);
     if (mode === "random") await expect.poll(async () => (await (await page.request.get(`${baseURL}/api/state?mode=random`)).json()).pair).toBe(`${to}/${from}`);
     else {
       await page.reload();
@@ -875,10 +899,13 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
       await expect(base, "live: the swap is kept on a reload").toHaveValue(to);
       await expect(quote).toHaveValue(from);
     }
-    // pressed again, it turns back
+    // pressed again, it turns back, as steadily
+    await record();
     await swap.click();
     await expect(base).toHaveValue(from);
     await expect(quote).toHaveValue(to);
+    const back = await seen();
+    expect(steady(back, `${to}/${from}`, before), `${mode}: no flash on the way back (${[...new Set(back)].join(" → ")})`).toBe(true);
   }
   await expect(page.locator("#error")).toHaveText("");
   expect(errors).toEqual([]);

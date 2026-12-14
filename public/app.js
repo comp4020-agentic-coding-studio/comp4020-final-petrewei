@@ -341,6 +341,7 @@ async function act(kind, extra = {}) {
   // in Live an order is for the pair on the chart (ADR 0087)
   const reply = await post("/api/act", { kind, mode, ...(mode === "live" && state?.pair && !extra.pair ? { pair: state.pair } : {}), ...extra });
   if (source === transport.source) $("error").textContent = reply.why;
+  return reply;
 }
 // A stop loss and a take profit each ride on the order when their own
 // toggle is on (ADR 0032, 0034); off, each is still shown, grey, and not sent.
@@ -873,8 +874,9 @@ function pairChoices(s) {
     if (sel.options.length !== s.rewindPlots.length) sel.replaceChildren(...s.rewindPlots.map((p) => Object.assign(document.createElement("option"), { value: String(p.n), textContent: `${p.pair} · ${String(p.n).padStart(2, "0")}` })));
     if (document.activeElement !== sel) sel.value = String(s.rewindPlot);
   }
+  if (asked && (s.pair === asked.pair || s.mode !== asked.mode)) asked = null;
   if (pairMenus && s.pairs) {
-    const [base, quote] = s.pair.split("/");
+    const [base, quote] = (asked?.pair ?? s.pair).split("/");
     options("pair-base", [...new Set(s.pairs.map((p) => p.split("/")[0]))], base);
     options("pair-quote", s.pairs.filter((p) => p.startsWith(`${base}/`)).map((p) => p.split("/")[1]), quote);
   }
@@ -883,13 +885,20 @@ $("rewind-pair").onchange = async () => {
   await act("choose", { what: Number($("rewind-pair").value) });
   if (state) pairChoices(state);
 };
+// The pair just asked for, shown until a state carries it: the reply can come before the state that has it, which
+// would otherwise put the old pair back in the menus for a moment. A refusal, or no such state within 3 s, lets the
+// server's pair stand.
+let asked = null;
 async function choosePair(base = $("pair-base").value, quote = $("pair-quote").value) {
   const offered = state?.pairs?.filter((p) => p.startsWith(`${base}/`)) ?? [];
   const pair = offered.find((p) => p.endsWith(`/${quote}`)) ?? offered[0];
   if (!pair) return;
   options("pair-base", [...new Set(state.pairs.map((p) => p.split("/")[0]))], base);
   options("pair-quote", offered.map((p) => p.split("/")[1]), pair.split("/")[1]);
-  await (mode === "live" ? act("pair", { pair }) : act("choose", { what: pair }));
+  const mine = asked = { pair, mode };
+  setTimeout(() => { if (asked === mine) { asked = null; if (state) pairChoices(state); } }, 3000);
+  const reply = await (mode === "live" ? act("pair", { pair }) : act("choose", { what: pair }));
+  if (!reply || reply.why) asked = null;
   if (state) pairChoices(state);
 }
 $("pair-base").onchange = $("pair-quote").onchange = () => choosePair();
