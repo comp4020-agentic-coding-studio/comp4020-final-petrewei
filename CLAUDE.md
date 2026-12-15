@@ -50,7 +50,7 @@ Rules for the final project, by the COMP4020 week they come from, then assignmen
 - **The server owns the price, the fills and the broker's rules:** a page sends only what the player chose, never a price or an amount of money.
 - **Decide on the server who may see and change what, never in the page:** a page's code is in every visitor's hands.
 - **Keep shared, durable state in the server's files on the `/data` volume:** server memory dies on a redeploy, so anything a player must find again is written to disk. Live saves every 5 seconds and on shutdown, which a deploy triggers; a hard crash can lose at most the last 5 seconds, a trade-off accepted to avoid a write on every price tick.
-- **Trace a request path before changing it, and check every boundary it crosses:** the page's action builder in `public/requests.js`, the route and handler in `src/app.ts`, the saved file on `/data`, the server-sent event and the render. A server test posts directly and skips the page's own request building, as [`e26b32c`](https://github.com/comp4020-agentic-coding-studio/comp4020-final-petrewei/commit/e26b32c) fixed, so a new action is also checked from the page in a browser.
+- **Trace a request path before changing it, and check every boundary it crosses:** the page's action builder in `public/requests.js`, the route in `src/app.ts` and the handler it calls (a round's in `src/rounds.ts`), the saved file on `/data`, the server-sent event and the render. A server test posts directly and skips the page's own request building, as [`e26b32c`](https://github.com/comp4020-agentic-coding-studio/comp4020-final-petrewei/commit/e26b32c) fixed, so a new action is also checked from the page in a browser.
 - **Treat security as an invariant:** anything can post to the server, so it checks every field of a request for type, range and known values before acting on it, whatever the page already checked. The visitor cookie stays `HttpOnly; SameSite=Lax`.
 - **The event stream carries no state of its own:** a page that connects or reconnects first receives the room's whole state (`room.view(who)`), then deltas. A new field goes into that whole state as well as any delta.
 - **Stay within the course's Fly defaults:** one `shared-cpu-1x` machine with 256 MB and one volume, as `fly.toml` says. Never change them, add a machine or a dedicated IPv4, or do anything else that costs money without asking me first.
@@ -69,7 +69,7 @@ Rules for the final project, by the COMP4020 week they come from, then assignmen
 
 ## 10 Logs, Identity and Several People (Week 10)
 
-- **Log every visitor action:** one JSON line by short code (`log()` in `src/app.ts`), saying what happened, who did it and when. Never the cookie, a secret or the operator's key.
+- **Log every visitor action:** one JSON line by short code (`log()` in `src/activity.ts`), saying what happened, who did it and when. Never the cookie, a secret or the operator's key.
 - **Debug the deployed app from its logs:** run `flyctl logs -a petrewei-market --no-tail`, quoting raw lines rather than describing them.
 - **Never send a visitor's cookie to another visitor:** show people by a chosen name or the short code derived from it, in the page, the feed and the logs.
 - **Gate every debug action on the server, by the operator's key:** see ADR 0019. Never print the key, or a URL holding it.

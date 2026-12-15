@@ -1,6 +1,6 @@
 # Plan: Split `src/app.ts`
 
-Status: revised, 15 December 2026, after a review in a fresh context; for Peter's approval before any code. A refactor only (CLAUDE.md §12): no behaviour, route, saved file, log line or message changes, so no ADR.
+Status: done, 15 December 2026, in six commits; revised after a review in a fresh context and approved by Peter before any code. `src/app.ts` went from 1,991 lines to 722. A refactor only (CLAUDE.md §12): no behaviour, route, saved file, log line or message changes, so no ADR.
 
 ## 1 Why
 
@@ -48,3 +48,9 @@ The debug console stays in `src/app.ts`: it is small and reaches everything. So 
 ## 5 Out of Scope
 
 Splitting `public/app.js` (a separate plan), moving the debug console or the router, renaming anything, changing the clock `log` uses, and any fix found on the way, which is noted and done in its own commit.
+
+## 6 What the Build Found
+
+- **A name can resolve silently to a browser global.** The project's types include the DOM's, so `history`, left out of `Market`'s context by mistake, typechecked as `window.history`. A check of every `createApp` name `src/rounds.ts` uses against its context caught it and `short`, where the typecheck caught only `short`.
+- **Step 5 changed one start-up order:** the activity file is trimmed before the names and faces files are read, since the log now comes first and reaches people's namers through wrappers. They are separate files with no timer between them, and the hourly trim stays registered before the career save. Old-format data folders, started on the step 4 code and on this, left identical files.
+- **Imports used only in a comment, or only as a spread, fool a word count.** Each step's unused imports were checked with comments stripped and then by the typecheck; `hall`, unused since step 5, went in step 6, with `Pair`, which was unused before the split.
