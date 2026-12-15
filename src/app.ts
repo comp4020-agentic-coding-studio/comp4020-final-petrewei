@@ -25,17 +25,18 @@ import { LANGS as LANG_LIST, T, clueDates, news } from "../public/i18n.js";
 import { drawn, GIVEN } from "../public/names.js";
 import { renderMarkdown } from "./markdown.ts";
 import { alternates, escape, FONTS, HTMLLANG, headerIn, LANGS, languageFor, type Lang, marketIn, prefix } from "./pages.ts";
-import { BACK_AFTER, CANDLE, DAY_TICKS, EVENTS, SWAN_DAY, History, Minutes, ALL_PAIRS, PAIRS, isPair, random, replayRound, simulation, storyOf, type AnyPair, type Pair, type Round } from "./market.ts";
+import { BACK_AFTER, CANDLE, DAY_TICKS, EVENTS, SWAN_DAY, History, Minutes, ALL_PAIRS, PAIRS, isPair, random, replayRound, simulation, storyOf, type Pair, type Round } from "./market.ts";
 import { LESSONS, type Move, Tutorial } from "./tutorial.ts";
 import { Live } from "./live.ts";
 
 import { systemClock, type Clock, type Timer } from "./clock.ts";
 import { Feed } from "./feed.ts";
 import type { News } from "./news.ts";
-import { finite, jsonStorage, record as isRecord, type Storage } from "./storage.ts";
+import { jsonStorage, type Storage } from "./storage.ts";
 import { namesValid, migrateNames, facesValid, careerValid } from "./saved.ts";
 import { Mcp } from "./mcp.ts";
 import { configFrom } from "./config.ts";
+import { createRates } from "./rates.ts";
 
 async function readJson(req: IncomingMessage, limit: number, empty: string): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -383,51 +384,7 @@ export function createApp(options: AppOptions = {}) {
     const seed = clock.now() % 2 ** 31;
     const rnd = random(seed);
 
-    // Today's real rates for live rounds (ADR 0085): fetched again when a Random round is set up and the last fetch is
-    // ten minutes old, so a refresh brings the latest; a failed fetch is tried again after a minute rather than an hour.
-    // Without them, the newest ECB row in the bundled history.
-    let today: { date: string; rates: Record<string, unknown> } | null = null;
-    let fetched = 0;
-    let failed = 0;
-    let refreshing: Promise<void> | null = null;
-    const FRESH_MS = 600_000;
-    const RETRY_MS = 60_000;
-    function refreshToday(): Promise<void> {
-      if (refreshing) return refreshing;
-      if (clock.now() - fetched < FRESH_MS || clock.now() - failed < RETRY_MS) return Promise.resolve();
-      refreshing = (async () => {
-        try {
-          const res = await fetchRates("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,JPY,GBP,CHF,AUD,CNY", { signal: AbortSignal.timeout(5_000) });
-          if (!res.ok) throw new Error(`rates returned HTTP ${res.status}`);
-          const data: unknown = await res.json();
-          if (stopped) return;
-          if (!isRecord(data) || !isRecord(data.rates) || typeof data.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
-            throw new Error("Invalid latest-rate response");
-          }
-          today = { date: data.date, rates: { ...data.rates, EUR: 1 } };
-          fetched = clock.now();
-          log(null, "rates", { date: data.date });
-        } catch (error) {
-          if (stopped) return;
-          failed = clock.now();
-          console.error("could not fetch today's rates:", error);
-        }
-      })().finally(() => { refreshing = null; });
-      return refreshing;
-    }
-    function todayRate(pair: AnyPair): { rate: number; date: string; source: string } {
-      const [base, quote] = pair.split("/");
-      if (today) {
-        const from = today.rates[base];
-        const to = today.rates[quote];
-        if (finite(from) && from > 0 && finite(to) && to > 0) {
-          const rate = to / from;
-          if (finite(rate) && rate > 0) return { rate, date: today.date, source: "Frankfurter (ECB and central banks)" };
-        }
-      }
-      const day = history.latest(pair);
-      return { rate: day.rate, date: day.date, source: "ECB, bundled" };
-    }
+    const { refreshToday, todayRate } = createRates({ clock, fetchRates, history, isStopped: () => stopped, log });
 
     // Only people who trade have careers, one per person across both modes.
     // A change is saved at once (the file is small), so a bust survives a
