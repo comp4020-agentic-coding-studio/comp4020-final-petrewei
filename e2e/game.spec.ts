@@ -6,6 +6,31 @@ import { LESSONS } from "../src/tutorial.ts";
 type Lang = "en" | "ja" | "zh";
 const baseURL = "http://localhost:8187";
 const lessonTitle = (lang: Lang, id: string): string => T[lang].lessons[id]?.title ?? LESSONS.find((l) => l.id === id)!.title;
+
+// A page's uncaught errors, gathered for the check's end, where any one fails it; several pages may share one list.
+function errorsOf(page: Page, into: string[] = []): string[] {
+  page.on("pageerror", (error) => into.push(error.message));
+  return into;
+}
+// The state the server sends this page's visitor, read by its own cookie; with no mode, the default tab's.
+async function stateOf(page: Page, mode?: string) {
+  return (await page.request.get(`${baseURL}/api/state${mode ? `?mode=${mode}` : ""}`)).json();
+}
+// An action sent as the page sends it, by its visitor, for a step the check does not drive through a control; the status.
+function actAs(page: Page, kind: string, mode = "rewind"): Promise<number> {
+  return page.evaluate(([k, m]) => fetch("/api/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: k, mode: m }) }).then((r) => r.status), [kind, mode] as const);
+}
+type Box = { x: number; y: number; width: number; height: number };
+// Several elements' boxes read in one layout. Read one call apart, a live round or an opening popup can move the page
+// between them, which once had a heading's button measured 19 px from where it was.
+function boxes(page: Page, ...selectors: string[]): Promise<Box[]> {
+  return page.evaluate((all) => all.map((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) throw new Error(`nothing matches ${sel}`);
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }), selectors);
+}
 async function join(page: Page, lang: Lang, tutorial = false) {
   const name = `Player${randomUUID().slice(0, 8)}`;
   await page.goto(`${baseURL}${lang === "en" ? "/" : `/${lang}/`}`);
@@ -18,8 +43,7 @@ async function join(page: Page, lang: Lang, tutorial = false) {
 
 test("a newcomer learns to buy with the keyboard and can reach Close on a phone", async ({ page }, info) => {
   const lang = info.project.metadata.lang as Lang;
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = errorsOf(page);
   await join(page, lang, true);
   const hint = page.locator("#step-hint");
   const play = page.locator("#lesson-play");
@@ -105,16 +129,15 @@ test("a newcomer learns to buy with the keyboard and can reach Close on a phone"
 
 test("two independent players see orders, recover from offline and receive their own round results", async ({ page, browser }, info) => {
   const lang = info.project.metadata.lang as Lang;
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = errorsOf(page);
   const name = await join(page, lang);
   const other = await browser.newContext({ viewport: page.viewportSize()! });
   try {
     const observer = await other.newPage();
-    observer.on("pageerror", (error) => errors.push(error.message));
+    errorsOf(observer, errors);
     await join(observer, lang);
     // Round selection lives beside the quote and is shared by both people.
-    const state = async () => (await (await page.request.get(`${baseURL}/api/state`)).json());
+    const state = async () => (await stateOf(page));
     const replayPair = page.locator(".quote #rewind-pair");
     await expect(replayPair).toBeVisible();
     const initial = await state();
@@ -144,7 +167,7 @@ test("two independent players see orders, recover from offline and receive their
     for (const [currency, select] of [["GBP", base], ["CHF", quote]] as const) {
       await page.waitForTimeout(300);
       await select.selectOption(currency);
-      await expect.poll(async () => (await (await page.request.get(`${baseURL}/api/state?mode=random`)).json()).pair).toContain(currency);
+      await expect.poll(async () => (await stateOf(page, "random")).pair).toContain(currency);
     }
     await expect(observer.locator("#pair-base")).toHaveValue("GBP");
     await expect(observer.locator("#pair-quote")).toHaveValue("CHF");
@@ -155,9 +178,8 @@ test("two independent players see orders, recover from offline and receive their
     await expect(page.locator("#buy")).toBeEnabled();
     await expect(replayPair).toBeDisabled();
     await expect(page.locator("#lobby")).toHaveClass(/counting/);
-    const popup = await page.locator("#lobby").boundingBox();
-    const chart = await page.locator("#chart").boundingBox();
-    expect(Math.abs(popup!.y + popup!.height / 2 - chart!.y - chart!.height / 2)).toBeLessThan(3);
+    const [popup, chart] = await boxes(page, "#lobby", "#chart");
+    expect(Math.abs(popup.y + popup.height / 2 - chart.y - chart.height / 2)).toBeLessThan(3);
     await expect(clock).toHaveAttribute("aria-label", /.+/);
     await page.locator("#leverage").press("Home");
     await page.locator("#buy").click();
@@ -165,10 +187,8 @@ test("two independent players see orders, recover from offline and receive their
     const units = { en: /^Day \d+\/\d+ \d+h$/, ja: /^\d+\/\d+日 \d+時$/, zh: /^\d+\/\d+天 \d+时$/ }[lang];
     await expect(clock).toHaveText(units);
     // ADR 0085: each exit's switch, name and distance share one line, over the track, not stacked under it
-    const track = (await page.locator("#exits .exit-track").boundingBox())!;
     for (const k of ["sl", "tp"]) {
-      const sw = (await page.locator(`#${k}-on .track`).boundingBox())!;
-      const pct = (await page.locator(`#${k}-pct`).boundingBox())!;
+      const [track, sw, pct] = await boxes(page, "#exits .exit-track", `#${k}-on .track`, `#${k}-pct`);
       expect(Math.abs(pct.y + pct.height / 2 - (sw.y + sw.height / 2)), `${k} distance on its switch's line`).toBeLessThan(6);
       expect(pct.y + pct.height, `${k} above the track`).toBeLessThanOrEqual(track.y + 1);
     }
@@ -203,7 +223,7 @@ test("two independent players see orders, recover from offline and receive their
     await expect(notice).toBeHidden({ timeout: 1500 });
     await expect(row).toContainText("▲ 1×");
     // A returning connection kept the same account and the one order.
-    const account = (await (await page.request.get(`${baseURL}/api/state`)).json()).you;
+    const account = (await stateOf(page)).you;
     expect(account.pos.leverage).toBe(1);
     // a new order puts in a quarter of the A$10,000 account by default
     expect(account.pos.margin).toBe(2_500);
@@ -244,7 +264,7 @@ test("two independent players see orders, recover from offline and receive their
     await expect(page.locator("#paused")).toBeHidden();
     await expect(observer.locator("#paused")).toBeHidden();
     await expect(observer.locator("#debrief")).not.toBeVisible();
-    const bell = (await (await page.request.get(`${baseURL}/api/state`)).json()).result;
+    const bell = (await stateOf(page)).result;
     const mine = bell.ranking.find((r: { you: boolean }) => r.you);
     expect(bell.debrief.net).toBe(mine.balance);
     expect(bell.debrief.score).toBe(mine.score);
@@ -365,9 +385,7 @@ for (const [name, open, dialog] of [["Settings", "#settings-btn", "#settings"], 
     const box = page.locator(dialog);
     await page.locator(open).first().click();
     await expect(box).toBeVisible();
-    const card = (await box.boundingBox())!;
-    const cross = (await box.locator(".dialog-x").boundingBox())!;
-    const done = (await box.locator('button[id$="-close"]').boundingBox())!;
+    const [card, cross, done] = await boxes(page, dialog, `${dialog} .dialog-x`, `${dialog} button[id$="-close"]`);
     // the cross sits in the top-right corner of the card, the Done button in the bottom-right
     expect(cross.x + cross.width, "the cross is at the right").toBeGreaterThan(card.x + card.width - 48);
     expect(cross.y, "the cross is at the top").toBeLessThan(card.y + 48);
@@ -492,8 +510,7 @@ test("the Medals title keeps its name and count on one line each", async ({ page
     const lines = await page.locator(id).evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
     expect(Math.round(lines), `${id} is one line`).toBe(1);
   }
-  const count = (await page.locator("#feats-count").boundingBox())!;
-  const cross = (await page.locator("#feats .dialog-x").boundingBox())!;
+  const [count, cross] = await boxes(page, "#feats-count", "#feats .dialog-x");
   expect(count.x + count.width, "the count stops short of the cross").toBeLessThanOrEqual(cross.x);
 });
 
@@ -590,13 +607,12 @@ test("shares the selected market with a newcomer and supports keyboard tab navig
 test("challenges someone to a duel from the room, and sets and cancels a price alert in Live", async ({ page, browser }, info) => {
   const lang = info.project.metadata.lang as Lang;
   test.skip(info.project.name !== `${lang}-desktop`, "one viewport per language carries the clicks");
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = errorsOf(page);
   await join(page, lang);
   const other = await browser.newContext({ viewport: page.viewportSize()! });
   try {
     const rival = await other.newPage();
-    rival.on("pageerror", (error) => errors.push(error.message));
+    errorsOf(rival, errors);
     const rivalName = await join(rival, lang);
     for (const p of [page, rival]) await p.locator('[data-mode="random"]').click();
     // the row is a control a keyboard reaches: focused and sent with Enter, as the rubric's top band tests
@@ -716,8 +732,7 @@ test("folding the position panel keeps the Closed Trades button, and an open pos
   await expect(panel, "the panel is folded").toHaveClass(/folded/);
   await expect(page.locator("#history-btn"), "Closed Trades is still there on the folded heading").toBeVisible();
   await expect(page.locator("#history-btn"), "the button says only its name, with no count beside it").toHaveText(T[lang].ui.historyTitle);
-  const box = (await page.locator("#history-btn").boundingBox())!;
-  const head = (await panel.locator("> h2").boundingBox())!;
+  const [box, head] = await boxes(page, "#history-btn", '.panel[data-fold="position"] > h2');
   expect(box.y + box.height, "it sits within the heading's row, not below it").toBeLessThanOrEqual(head.y + head.height + 1);
   await page.locator("#history-btn").click();
   await expect(page.locator("#history-box")).toBeVisible();
@@ -738,8 +753,8 @@ test("folding the position panel keeps the Closed Trades button, and an open pos
     // would, since a button may be folded or off screen by now.
     // A round can only be ended once it is trading, and Buy is enabled during the five-second countdown too, so wait
     // for the room itself to say so.
-    const act = (kind: string) => page.evaluate((k) => fetch("/api/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: k, mode: "rewind" }) }).then((r) => r.status), kind);
-    await expect.poll(async () => (await (await page.request.get(`${baseURL}/api/state?mode=rewind`)).json()).phase, { timeout: 15_000 }).not.toBe("countdown");
+    const act = (kind: string) => actAs(page, kind);
+    await expect.poll(async () => (await stateOf(page, "rewind")).phase, { timeout: 15_000 }).not.toBe("countdown");
     await act("finish");
     await act("dismiss");
   }
@@ -764,12 +779,11 @@ test("keeps a saved city's clock, and shows the line it is on in Settings", asyn
 // itself is the fold's button), stays when its panel is folded, and leaves the heading's own note readable.
 test("puts a button on the Feed, Hall of Fame and Credit headings, beside the heading, kept when folded", async ({ page }, info) => {
   const lang = info.project.metadata.lang as Lang;
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  const errors = errorsOf(page);
   await join(page, lang);
   // Repay all shows only while something is owed: start a round and draw a step
   await page.locator("#start").click();
-  await expect.poll(async () => (await (await page.request.get(`${baseURL}/api/state?mode=rewind`)).json()).phase, { timeout: 15_000 }).toBe("trade");
+  await expect.poll(async () => (await stateOf(page, "rewind")).phase, { timeout: 15_000 }).toBe("trade");
   await page.locator("#credit-borrow").click();
   await expect(page.locator("#credit-repay-all")).toBeVisible();
   for (const [panel, id] of [["feed", "#feed-players"], ["fame", "#feats-mine"], ["credit", "#credit-repay-all"]] as const) {
@@ -779,8 +793,7 @@ test("puts a button on the Feed, Hall of Fame and Credit headings, beside the he
     await expect(button, `${panel}: its button exists`).toHaveCount(1);
     expect(await button.evaluate((b) => !!b.closest("h2")), `${panel}: the button is not inside the heading`).toBe(false);
     await expect(button, `${panel}: shown`).toBeVisible();
-    // both boxes from one layout: measured apart, a live round's feed can grow between them and move the panel
-    const [b, h] = await button.evaluate((el, hd) => [el, hd!].map((n) => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }), await head.elementHandle());
+    const [b, h] = await boxes(page, id, `.panel[data-fold="${panel}"] > h2`);
     expect(b.y >= h.y - 1 && b.y + b.height <= h.y + h.height + 1, `${panel}: on the heading's row (button ${JSON.stringify(b)}, heading ${JSON.stringify(h)})`).toBe(true);
     expect(b.x + b.width, `${panel}: inside the page`).toBeLessThanOrEqual(page.viewportSize()!.width);
     // the fold's caret stays at the heading's right end, to the right of the button, as on every other panel
@@ -811,8 +824,8 @@ test("puts a button on the Feed, Hall of Fame and Credit headings, beside the he
   await expect(page.locator("#feed-players")).toHaveAttribute("aria-pressed", "true");
   await page.locator("#feed-players").click();
   // end the round so the next project finds the room fresh
-  await page.evaluate(() => fetch("/api/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "finish", mode: "rewind" }) }));
-  await page.evaluate(() => fetch("/api/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "dismiss", mode: "rewind" }) }));
+  await actAs(page, "finish");
+  await actAs(page, "dismiss");
   expect(errors).toEqual([]);
 });
 
@@ -821,16 +834,15 @@ test("puts a button on the Feed, Hall of Fame and Credit headings, beside the he
 test("opens another player's card from the room, with the trade they closed", async ({ page, browser }, info) => {
   const lang = info.project.metadata.lang as Lang;
   test.skip(info.project.name !== `${lang}-desktop`, "one viewport per language carries the clicks");
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  const errors = errorsOf(page);
   await join(page, lang);
   const other = await browser.newContext({ viewport: page.viewportSize()! });
   try {
     const rival = await other.newPage();
-    rival.on("pageerror", (e) => errors.push(e.message));
+    errorsOf(rival, errors);
     const rivalName = await join(rival, lang);
     await rival.locator("#start").click();
-    await expect.poll(async () => (await (await rival.request.get(`${baseURL}/api/state?mode=rewind`)).json()).phase, { timeout: 15_000 }).toBe("trade");
+    await expect.poll(async () => (await stateOf(rival, "rewind")).phase, { timeout: 15_000 }).toBe("trade");
     await rival.locator("#buy").click();
     await expect(rival.locator("#pos-row")).toBeVisible();
     await rival.locator("#close").click();
@@ -844,7 +856,7 @@ test("opens another player's card from the room, with the trade they closed", as
     await page.locator("#player-close").click();
     await expect(page.locator("#player-card")).toBeHidden();
     // the round ends for the next project, as the rival started it
-    for (const kind of ["finish", "dismiss"]) await rival.evaluate((k) => fetch("/api/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: k, mode: "rewind" }) }), kind);
+    for (const kind of ["finish", "dismiss"]) await actAs(rival, kind);
   } finally {
     await other.close();
   }
@@ -856,8 +868,7 @@ test("opens another player's card from the room, with the trade they closed", as
 // menus' row at either width, and the server takes the swap: Random's room shows it, and Live keeps it on a reload.
 test("swaps the pair's two currencies with one button, in Random and Live", async ({ page }, info) => {
   const lang = info.project.metadata.lang as Lang;
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  const errors = errorsOf(page);
   // the event stream 300 ms behind the replies, as the deployed app's can be: the reply to the swap then lands before
   // the state that carries it, which locally always comes first
   await page.addInitScript(() => {
@@ -877,9 +888,9 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
     expect(await swap.evaluate((b) => b.tagName), `${mode}: a real button`).toBe("BUTTON");
     await expect(swap).toHaveAttribute("aria-label", /\S/);
     // between the two menus, on their row
-    const [b, s, q] = await swap.evaluate((el) => ["pair-base", "pair-swap", "pair-quote"].map((id) => { const r = document.getElementById(id)!.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }));
-    expect(b.x + b.w <= s.x && s.x + s.w <= q.x, `${mode}: between the menus (${JSON.stringify([b, s, q])})`).toBe(true);
-    expect(Math.abs(s.y + s.h / 2 - (b.y + b.h / 2)), `${mode}: on the menus' row`).toBeLessThan(3);
+    const [b, s, q] = await boxes(page, "#pair-base", "#pair-swap", "#pair-quote");
+    expect(b.x + b.width <= s.x && s.x + s.width <= q.x, `${mode}: between the menus (${JSON.stringify([b, s, q])})`).toBe(true);
+    expect(Math.abs(s.y + s.height / 2 - (b.y + b.height / 2)), `${mode}: on the menus' row`).toBeLessThan(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${mode}: no sideways scroll`).toBe(page.viewportSize()!.width);
     const before = await pairNow();
     const [from, to] = before.split("/");
@@ -903,7 +914,7 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
     await expect(quote, `${mode}: the quote is the old base`).toHaveValue(from);
     const frames = await seen();
     expect(steady(frames, before, `${to}/${from}`), `${mode}: no flash back to ${before} (${[...new Set(frames)].join(" → ")})`).toBe(true);
-    if (mode === "random") await expect.poll(async () => (await (await page.request.get(`${baseURL}/api/state?mode=random`)).json()).pair).toBe(`${to}/${from}`);
+    if (mode === "random") await expect.poll(async () => (await stateOf(page, "random")).pair).toBe(`${to}/${from}`);
     else {
       await page.reload();
       await page.locator('[data-mode="live"]').click();
@@ -929,8 +940,7 @@ test("swaps the pair's two currencies with one button, in Random and Live", asyn
 test("keeps Live's chart and feed whole when it is sent only what changed", async ({ page, browser }, info) => {
   const lang = info.project.metadata.lang as Lang;
   test.skip(info.project.name !== `${lang}-desktop`, "one viewport per language carries the two people");
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  const errors = errorsOf(page);
   await join(page, lang);
   await page.locator('[data-mode="live"]').click();
   const base = page.locator(".quote #pair-base"), quote = page.locator(".quote #pair-quote");
@@ -951,7 +961,7 @@ test("keeps Live's chart and feed whole when it is sent only what changed", asyn
   try {
     // another person, on the same pair, from a whole state just sent
     const rival = await other.newPage();
-    rival.on("pageerror", (e) => errors.push(e.message));
+    errorsOf(rival, errors);
     const rivalName = await join(rival, lang);
     await rival.locator('[data-mode="live"]').click();
     await expect(rival.locator(".quote #pair-base")).toHaveValue(from);
