@@ -51,7 +51,7 @@ async function app(lang: "en" | "ja" | "zh" = "en") {
   });
   // Supply the imports in this window's realm; execute the shipped page,
   // without exporting or reaching into its private state for the check.
-  for (const [file, factory] of [["requests", "makeAction, sendAction"], ["dom", "element, button, input"], ["transport", "createTransport"], ["chart", "createChart"], ["tutorial-ui", "createTutorial"], ["account", "createAccountPanel"], ["effects", "createEffects"]]) {
+  for (const [file, factory] of [["requests", "makeAction, sendAction"], ["dom", "element, button, input"], ["transport", "createTransport"], ["chart", "createChart"], ["tutorial-ui", "createTutorial"], ["account", "createAccountPanel"], ["effects", "createEffects"], ["share", "createShare"]]) {
     w.eval(readFileSync(`public/${file}.js`, "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "") + `\nObject.assign(window, { ${factory} });`);
   }
   // the QR library is imported on the first share; here it is the copy supplied above
