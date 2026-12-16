@@ -1,6 +1,6 @@
 # Plan: Split `public/app.js`
 
-Status: revised, 16 December 2026, after a review in a fresh context; for Peter's approval before any code. A refactor only (CLAUDE.md §12): nothing a player sees, posts or is sent changes, so no ADR.
+Status: done, 17 December 2026, in three commits; revised after a review in a fresh context and approved by Peter before any code. `public/app.js` went from 1,957 lines to 1,508. A refactor only (CLAUDE.md §12): nothing a player sees, posts or is sent changes, so no ADR.
 
 ## 1 Why
 
@@ -45,3 +45,9 @@ Beyond moving lines unchanged and the wiring that calls each factory, only these
 ## 6 Out of Scope
 
 The names box, the hall chart, the ticket, Live's board, `render` and the lobby, which read and write the page's state in both directions; strict typing of the new files and of `app.js`; renaming; and any fix found on the way, which gets its own commit.
+
+## 7 What the Build Found
+
+- **The first name check was dead.** Its throwaway tsconfig used `baseUrl`, which TypeScript 6 rejects, so `tsc` stopped on the config and checked nothing, and the check passed a file with `cash` taken away. It now fails on any error outside the moved file's own type complaints, and was shown to catch that missing parameter before it was trusted.
+- **Each one-off browser check was first run against a deliberate break:** `forgetPops()` removed (no bubble in the fresh round, pop 20 against Random's 69), `getMe` not passed ("getMe is not a function", no download) and `draw` not passed ("draw is not a function"), so a pass meant the wiring was whole.
+- **A getter substitution must skip comments:** "the leverage ladder" in a comment matched `ladder`, which a count check caught before the move was written.

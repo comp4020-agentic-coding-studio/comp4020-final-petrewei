@@ -10,7 +10,7 @@ The [diagram](../public/architecture.svg) shows the same parts at a glance.
 
 `public/protocol.d.ts` defines mode-specific state and action contracts. Server projections are checked against them, and `spec/helpers.ts` consumes the same types. `requests.js` constructs typed actions at the browser boundary; `test/page-actions.test.ts` lists every action a page offers and the modes it offers it in, and fails if the builder would drop one. Server validation and authorization remain authoritative.
 
-`account.js`, `chart.js`, `tutorial-ui.js` and `transport.js` own their respective rendering, listeners, timers and stream recovery. Their JavaScript is checked strictly by `tsconfig.browser.json`. The remaining `app.js` coordinates the page and retains legacy UI code; it is not yet entirely typechecked. Cached page navigation suspends the connection and reconnects on restoration, keeping controllers alive. Final disposal removes owned resources.
+`account.js`, `chart.js`, `tutorial-ui.js` and `transport.js` own their respective rendering, listeners, timers and stream recovery. Their JavaScript is checked strictly by `tsconfig.browser.json`. `effects.js` (bubbles, bursts and the price tick), `share.js` (the bell's reveal and saved picture) and `settings.js` (theme, settings, sound and music) are factories in the same way, each its file's only top-level name, since `test/app.test.ts` runs every module in one global scope; they are not yet strictly typed. The remaining `app.js` coordinates the page and retains legacy UI code; it is not yet entirely typechecked. Cached page navigation suspends the connection and reconnects on restoration, keeping controllers alive. Final disposal removes owned resources.
 
 ## 3 Provider Recovery
 
